@@ -111,6 +111,7 @@ export {
 // ---- Webhook event types ----
 export type {
   ApiErrorResponse,
+  AttributeInput,
   ConnectionRevokedEventDataWire,
   ConnectionRevokedEventWire,
   EventCreatedClubWire,

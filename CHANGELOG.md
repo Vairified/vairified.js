@@ -5,6 +5,26 @@ All notable changes to the Vairified TypeScript SDK are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-02
+
+### Added
+
+- **`client.referrals.attribute` can name the ambassador by member id.** Pass `ambassadorMemberId` (the numeric member id `referrals.get` reports) instead of `referralCode`. Give exactly one of the two; the SDK refuses both or neither with a `ValidationError` before sending. The ambassador must still hold a current ambassador or VAIR Pro certification, and every other rule is unchanged: new accounts only (`registrationPublishedAt` is still required), first touch wins, safe to retry.
+
+  ```ts
+  await client.referrals.attribute({
+    ambassadorMemberId: 4873001,
+    registrationPublishedAt: '2026-10-20',
+    memberIds: [4873327, 4873328],
+  });
+  ```
+
+- `AttributeInput`, the request type for `referrals.attribute`, is now exported.
+
+### Changed
+
+- **A request whose `memberIds` includes the ambassador being credited is refused** by the server with a 400 (`ValidationError`), on either identifier, and nothing in that request is written. Drop the ambassador's own id and resubmit.
+
 ## [0.9.0] - 2026-10-25
 
 ### Added

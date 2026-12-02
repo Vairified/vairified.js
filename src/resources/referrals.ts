@@ -7,10 +7,16 @@
 import { ValidationError } from '../errors.js';
 import type { HttpTransport } from '../http.js';
 import { AttributionResult, MembersAttributionResult } from '../models/attribution.js';
-import type { AttributionResultWire, MembersAttributionResultWire } from '../types.js';
+import type {
+  AttributeInput,
+  AttributionResultWire,
+  MembersAttributionResultWire,
+} from '../types.js';
 
 const MAX_IDS_PER_READ = 100;
 const MAX_IDS_PER_WRITE = 500;
+/** The API's bound on a member id (a 32-bit integer). */
+const MAX_MEMBER_ID = 2_147_483_647;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -74,6 +80,12 @@ export class ReferralsResource {
   /**
    * Credit an ambassador for players their event recruited.
    *
+   * Name the ambassador with **exactly one** of `referralCode` (their public
+   * handle) or `ambassadorMemberId` (their numeric member id, as {@link get}
+   * reports it). Either way they must hold a current ambassador or VAIR Pro
+   * certification. A list that includes the ambassador themself is refused
+   * with a {@link ValidationError} and nothing is written.
+   *
    * `registrationPublishedAt` is the date the event's registration page was
    * **first published**. Accounts created before it did not come from the event
    * and are rejected with `account_predates_event`. VAIR applies that rule
@@ -97,18 +109,40 @@ export class ReferralsResource {
    * console.log(result.attributed, 'newly credited');
    * console.log('need a human:', result.alreadyAttributed);
    * console.log('too old to credit:', result.predatedEvent);
+   *
+   * // Or name the ambassador by member id:
+   * await client.referrals.attribute({
+   *   ambassadorMemberId: 4873001,
+   *   registrationPublishedAt: '2026-08-01',
+   *   memberIds: [4873327],
+   * });
    * ```
    *
-   * @throws {@link ValidationError} If the list is empty or exceeds 500 ids, or
-   * the date is not `YYYY-MM-DD`.
+   * @throws {@link ValidationError} If not exactly one of `referralCode` and
+   * `ambassadorMemberId` is given, the code is blank, the member id is not a
+   * positive integer up to 2147483647, the list is empty or exceeds 500 ids, or the date is not
+   * `YYYY-MM-DD`; or, from the server, if the ambassador is not current or is in
+   * the list.
    */
-  async attribute(input: {
-    referralCode: string;
-    registrationPublishedAt: string;
-    memberIds: readonly number[];
-  }): Promise<AttributionResult> {
-    if (!input.referralCode.trim()) {
+  async attribute(input: AttributeInput): Promise<AttributionResult> {
+    const { referralCode, ambassadorMemberId } = input;
+    if ((referralCode === undefined) === (ambassadorMemberId === undefined)) {
+      throw new ValidationError('Give exactly one of referralCode and ambassadorMemberId');
+    }
+    if (referralCode !== undefined && !referralCode.trim()) {
       throw new ValidationError('A referral code is required');
+    }
+    if (
+      ambassadorMemberId !== undefined &&
+      !(
+        Number.isInteger(ambassadorMemberId) &&
+        ambassadorMemberId > 0 &&
+        ambassadorMemberId <= MAX_MEMBER_ID
+      )
+    ) {
+      throw new ValidationError(
+        `ambassadorMemberId must be a positive integer no greater than ${MAX_MEMBER_ID}`,
+      );
     }
     // Checked here so a typo fails immediately rather than as a 400 the caller
     // has to interpret — and because a wrong date silently changes who is
@@ -129,7 +163,9 @@ export class ReferralsResource {
       method: 'POST',
       path: '/partner/ambassador/attribution',
       body: {
-        referralCode: input.referralCode.trim(),
+        ...(referralCode !== undefined
+          ? { referralCode: referralCode.trim() }
+          : { ambassadorMemberId }),
         registrationPublishedAt: input.registrationPublishedAt,
         memberIds: [...input.memberIds],
       },

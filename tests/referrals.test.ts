@@ -177,6 +177,100 @@ describe('client.referrals.attribute', () => {
     ).rejects.toThrow(ValidationError);
   });
 
+  it('names the ambassador by member id instead of a code', async () => {
+    let body: unknown = null;
+    server.use(
+      http.post(`${BASE_URL}/partner/ambassador/attribution`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          attributed: 1,
+          results: [{ memberId: 4873327, outcome: 'attributed' }],
+        });
+      }),
+    );
+
+    const result = await client().referrals.attribute({
+      ambassadorMemberId: 4873001,
+      registrationPublishedAt: '2026-10-20',
+      memberIds: [4873327],
+    });
+
+    expect(result.withOutcome('attributed')).toEqual([4873327]);
+    // No referralCode key at all: the server refuses a request carrying both.
+    expect(body).toEqual({
+      ambassadorMemberId: 4873001,
+      registrationPublishedAt: '2026-10-20',
+      memberIds: [4873327],
+    });
+  });
+
+  it('requires exactly one of referralCode and ambassadorMemberId, sending nothing otherwise', async () => {
+    const base = { registrationPublishedAt: '2026-08-01', memberIds: [1] };
+    // onUnhandledRequest: 'error' fails the test if either reaches the network.
+    await expect(
+      // @ts-expect-error both is not a valid input
+      client().referrals.attribute({ ...base, referralCode: 'c', ambassadorMemberId: 5 }),
+    ).rejects.toThrow(/exactly one/);
+    await expect(
+      // @ts-expect-error neither is not a valid input
+      client().referrals.attribute({ ...base }),
+    ).rejects.toThrow(/exactly one/);
+  });
+
+  it.each([
+    0,
+    -3,
+    1.5,
+    Number.NaN,
+    2_147_483_648,
+  ])('rejects ambassadorMemberId %s before sending', async (id) => {
+    await expect(
+      client().referrals.attribute({
+        ambassadorMemberId: id,
+        registrationPublishedAt: '2026-08-01',
+        memberIds: [1],
+      }),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it.each([
+    ['a member who is not a current ambassador', 'member 4873001 is not a current ambassador.'],
+    [
+      'a list that includes the ambassador',
+      'memberIds includes 4873001, the ambassador being credited; an ambassador cannot be credited with their own account.',
+    ],
+  ])('surfaces the server refusing %s as a ValidationError', async (_label, message) => {
+    server.use(
+      http.post(`${BASE_URL}/partner/ambassador/attribution`, () =>
+        HttpResponse.json({ statusCode: 400, message }, { status: 400 }),
+      ),
+    );
+
+    const call = client().referrals.attribute({
+      ambassadorMemberId: 4873001,
+      registrationPublishedAt: '2026-08-01',
+      memberIds: [4873327, 4873001],
+    });
+    await expect(call).rejects.toThrow(ValidationError);
+    await expect(call).rejects.toThrow(message);
+  });
+
+  it('surfaces a key without key:referral:write as a 403', async () => {
+    server.use(
+      http.post(`${BASE_URL}/partner/ambassador/attribution`, () =>
+        HttpResponse.json({ statusCode: 403, message: 'Forbidden' }, { status: 403 }),
+      ),
+    );
+
+    await expect(
+      client().referrals.attribute({
+        ambassadorMemberId: 4873001,
+        registrationPublishedAt: '2026-08-01',
+        memberIds: [1],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
   it('freezes the result and its entries', async () => {
     server.use(
       http.post(`${BASE_URL}/partner/ambassador/attribution`, () =>

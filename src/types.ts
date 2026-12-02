@@ -849,6 +849,18 @@ export interface ApiErrorResponse {
 // Ambassador referral attribution — Vairified#1130, #1131
 // ---------------------------------------------------------------------------
 
+/**
+ * Input to `client.referrals.attribute`: the ambassador named by exactly
+ * one of `referralCode` or `ambassadorMemberId`.
+ */
+export type AttributeInput = {
+  registrationPublishedAt: string;
+  memberIds: readonly number[];
+} & (
+  | { referralCode: string; ambassadorMemberId?: never }
+  | { ambassadorMemberId: number; referralCode?: never }
+);
+
 export type AttributionOutcome =
   | 'attributed'
   | 'already_attributed'
